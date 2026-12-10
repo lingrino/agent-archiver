@@ -3,7 +3,7 @@ module github.com/lingrino/agent-archiver
 go 1.26.1
 
 require (
-	github.com/anthropics/anthropic-sdk-go/v2 v2.10.0
+	github.com/anthropics/anthropic-sdk-go/v2 v2.21.0
 	github.com/invopop/jsonschema v0.14.0
 	go.yaml.in/yaml/v4 v4.0.0
 )
