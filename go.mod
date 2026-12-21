@@ -3,7 +3,7 @@ module github.com/lingrino/agent-archiver
 go 1.26.1
 
 require (
-	github.com/anthropics/anthropic-sdk-go/v2 v2.10.0
+	github.com/anthropics/anthropic-sdk-go/v2 v2.25.0
 	github.com/invopop/jsonschema v0.14.0
 	go.yaml.in/yaml/v4 v4.0.0
 )
@@ -27,4 +27,5 @@ require (
 	go.opentelemetry.io/otel/metric v1.47.0 // indirect
 	go.opentelemetry.io/otel/trace v1.47.0 // indirect
 	golang.org/x/sync v0.25.0 // indirect
+	golang.org/x/text v0.27.0 // indirect
 )
