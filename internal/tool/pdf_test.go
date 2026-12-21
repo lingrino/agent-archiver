@@ -7,6 +7,7 @@ import (
 	"net/http/httptest"
 	"os"
 	"path/filepath"
+	"strconv"
 	"strings"
 	"testing"
 )
@@ -174,6 +175,25 @@ func TestPDFSlug(t *testing.T) {
 				t.Errorf("PDFSlug(%q) = %q, want %q", tt.give, got, want)
 			}
 		})
+	}
+}
+
+func TestRejectOversizedPDFBeforeParse(t *testing.T) {
+	t.Parallel()
+	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		if r.URL.Path != "/file.pdf" {
+			t.Errorf("unexpected parse request: %s", r.URL.Path)
+		}
+		w.Header().Set("Content-Length", strconv.Itoa(pdfSizeLimit))
+		w.WriteHeader(http.StatusOK)
+	}))
+	defer server.Close()
+
+	client := NewReducto("test")
+	client.baseURL = server.URL
+	_, err := client.Fetch(t.Context(), server.URL+"/file.pdf", t.TempDir())
+	if err == nil || !strings.Contains(err.Error(), "under 50 MB") {
+		t.Fatalf("expected PDF size error, got %v", err)
 	}
 }
 

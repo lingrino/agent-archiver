@@ -8,8 +8,6 @@ import (
 	"io"
 	"net/http"
 	"time"
-
-	"github.com/anthropics/anthropic-sdk-go/v2"
 )
 
 const cfBaseURL = "https://api.cloudflare.com/client/v4/accounts"
@@ -72,8 +70,8 @@ func (t *CloudflareContent) Description() string {
 		"including navigation and other non-content elements."
 }
 
-func (t *CloudflareContent) InputSchema() anthropic.ToolInputSchemaParam {
-	return GenerateSchema[cloudflareInput]()
+func (t *CloudflareContent) InputSchema() map[string]any {
+	return GenerateJSONSchema[cloudflareInput]()
 }
 
 func (t *CloudflareContent) Execute(ctx context.Context, input json.RawMessage) (string, error) {
@@ -109,8 +107,8 @@ func (t *CloudflareMarkdown) Description() string {
 		"first choice for extracting article content."
 }
 
-func (t *CloudflareMarkdown) InputSchema() anthropic.ToolInputSchemaParam {
-	return GenerateSchema[cloudflareInput]()
+func (t *CloudflareMarkdown) InputSchema() map[string]any {
+	return GenerateJSONSchema[cloudflareInput]()
 }
 
 func (t *CloudflareMarkdown) Execute(ctx context.Context, input json.RawMessage) (string, error) {

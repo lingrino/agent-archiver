@@ -20,6 +20,7 @@ func TestCheckLiveness(t *testing.T) {
 		{"not found", http.StatusNotFound, false, http.StatusNotFound},
 		{"gone", http.StatusGone, false, http.StatusGone},
 		{"server error", http.StatusInternalServerError, false, http.StatusInternalServerError},
+		{"timeout", http.StatusRequestTimeout, false, http.StatusRequestTimeout},
 		{"forbidden treated as alive", http.StatusForbidden, true, http.StatusForbidden},
 		{"unauthorized treated as alive", http.StatusUnauthorized, true, http.StatusUnauthorized},
 		{"rate limited treated as alive", http.StatusTooManyRequests, true, http.StatusTooManyRequests},
@@ -40,6 +41,9 @@ func TestCheckLiveness(t *testing.T) {
 			}
 			if got.StatusCode != tt.wantStatus {
 				t.Errorf("StatusCode = %d, want %d", got.StatusCode, tt.wantStatus)
+			}
+			if wantRetry := tt.status >= 500 || tt.status == http.StatusRequestTimeout; got.Retryable != wantRetry {
+				t.Errorf("Retryable = %v, want %v", got.Retryable, wantRetry)
 			}
 		})
 	}
@@ -73,14 +77,14 @@ func TestCheckLivenessFollowsRedirect(t *testing.T) {
 func TestCheckLivenessUnreachable(t *testing.T) {
 	t.Parallel()
 
-	// Closed server -> connection refused -> dead.
+	// Closed server simulates a network failure on wake.
 	srv := httptest.NewServer(http.HandlerFunc(func(http.ResponseWriter, *http.Request) {}))
 	url := srv.URL
 	srv.Close()
 
 	got := CheckLiveness(context.Background(), url)
-	if got.Alive {
-		t.Errorf("expected dead for unreachable host, got alive")
+	if got.Alive || !got.Retryable {
+		t.Errorf("expected retry for unreachable host, got %+v", got)
 	}
 	if got.Reason == "" {
 		t.Errorf("expected a reason for unreachable host")

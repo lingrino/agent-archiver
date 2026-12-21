@@ -5,14 +5,15 @@ import (
 	"encoding/json"
 	"fmt"
 
-	"github.com/anthropics/anthropic-sdk-go/v2"
+	"github.com/openai/openai-go/v4"
+	"github.com/openai/openai-go/v4/responses"
 )
 
 // Tool represents a content extraction tool the agent can invoke.
 type Tool interface {
 	Name() string
 	Description() string
-	InputSchema() anthropic.ToolInputSchemaParam
+	InputSchema() map[string]any
 	Execute(ctx context.Context, input json.RawMessage) (string, error)
 }
 
@@ -38,16 +39,17 @@ func (r *Registry) Names() []string {
 	return r.order
 }
 
-// AnthropicTools converts registered tools to SDK-compatible tool definitions.
-func (r *Registry) AnthropicTools() []anthropic.ToolUnionParam {
-	params := make([]anthropic.ToolUnionParam, 0, len(r.tools))
+// OpenAITools converts registered tools to SDK-compatible tool definitions.
+func (r *Registry) OpenAITools() []responses.ToolUnionParam {
+	params := make([]responses.ToolUnionParam, 0, len(r.tools))
 	for _, name := range r.order {
 		t := r.tools[name]
-		params = append(params, anthropic.ToolUnionParam{
-			OfTool: &anthropic.ToolParam{
+		params = append(params, responses.ToolUnionParam{
+			OfFunction: &responses.FunctionToolParam{
 				Name:        t.Name(),
-				Description: anthropic.String(t.Description()),
-				InputSchema: t.InputSchema(),
+				Description: openai.String(t.Description()),
+				Parameters:  t.InputSchema(),
+				Strict:      openai.Bool(true),
 			},
 		})
 	}

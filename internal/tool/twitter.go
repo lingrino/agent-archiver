@@ -13,8 +13,6 @@ import (
 	"strconv"
 	"strings"
 	"time"
-
-	"github.com/anthropics/anthropic-sdk-go/v2"
 )
 
 var tweetURLPattern = regexp.MustCompile(`^https?://(?:www\.)?(?:twitter\.com|x\.com)/([^/]+)/status/(\d+)`)
@@ -65,8 +63,8 @@ func (t *Twitter) Description() string {
 		"Returns the post content formatted as clean markdown including any attached images."
 }
 
-func (t *Twitter) InputSchema() anthropic.ToolInputSchemaParam {
-	return GenerateSchema[twitterInput]()
+func (t *Twitter) InputSchema() map[string]any {
+	return GenerateJSONSchema[twitterInput]()
 }
 
 // parseTweetURL extracts the username and tweet ID from a Twitter/X URL.

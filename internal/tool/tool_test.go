@@ -4,8 +4,6 @@ import (
 	"context"
 	"encoding/json"
 	"testing"
-
-	"github.com/anthropics/anthropic-sdk-go/v2"
 )
 
 type mockTool struct {
@@ -16,10 +14,8 @@ type mockTool struct {
 
 func (m *mockTool) Name() string        { return m.name }
 func (m *mockTool) Description() string { return "mock tool" }
-func (m *mockTool) InputSchema() anthropic.ToolInputSchemaParam {
-	return anthropic.ToolInputSchemaParam{
-		Properties: map[string]any{},
-	}
+func (m *mockTool) InputSchema() map[string]any {
+	return GenerateJSONSchema[httpFetchInput]()
 }
 func (m *mockTool) Execute(_ context.Context, _ json.RawMessage) (string, error) {
 	return m.result, m.err
@@ -90,7 +86,7 @@ func TestRegistryExecute(t *testing.T) {
 	}
 }
 
-func TestRegistryAnthropicTools(t *testing.T) {
+func TestRegistryOpenAITools(t *testing.T) {
 	t.Parallel()
 
 	r := NewRegistry(
@@ -98,14 +94,14 @@ func TestRegistryAnthropicTools(t *testing.T) {
 		&mockTool{name: "tool_b"},
 	)
 
-	tools := r.AnthropicTools()
+	tools := r.OpenAITools()
 	if len(tools) != 2 {
 		t.Fatalf("expected 2 tools, got %d", len(tools))
 	}
-	if tools[0].OfTool.Name != "tool_a" {
-		t.Errorf("expected tool_a, got %s", tools[0].OfTool.Name)
+	if tools[0].OfFunction.Name != "tool_a" {
+		t.Errorf("expected tool_a, got %s", tools[0].OfFunction.Name)
 	}
-	if tools[1].OfTool.Name != "tool_b" {
-		t.Errorf("expected tool_b, got %s", tools[1].OfTool.Name)
+	if tools[1].OfFunction.Name != "tool_b" {
+		t.Errorf("expected tool_b, got %s", tools[1].OfFunction.Name)
 	}
 }

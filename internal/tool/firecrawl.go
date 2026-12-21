@@ -8,8 +8,6 @@ import (
 	"io"
 	"net/http"
 	"time"
-
-	"github.com/anthropics/anthropic-sdk-go/v2"
 )
 
 const firecrawlBaseURL = "https://api.firecrawl.dev"
@@ -130,8 +128,8 @@ func NewFirecrawlContent(apiKey string) *Firecrawl {
 func (t *Firecrawl) Name() string        { return t.name }
 func (t *Firecrawl) Description() string { return t.description }
 
-func (t *Firecrawl) InputSchema() anthropic.ToolInputSchemaParam {
-	return GenerateSchema[firecrawlInput]()
+func (t *Firecrawl) InputSchema() map[string]any {
+	return GenerateJSONSchema[firecrawlInput]()
 }
 
 func (t *Firecrawl) Execute(ctx context.Context, input json.RawMessage) (string, error) {

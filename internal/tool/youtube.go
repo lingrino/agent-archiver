@@ -17,7 +17,10 @@ import (
 	"strings"
 	"time"
 
-	"github.com/anthropics/anthropic-sdk-go/v2"
+	"github.com/lingrino/agent-archiver/internal/llm"
+	"github.com/openai/openai-go/v4"
+	"github.com/openai/openai-go/v4/responses"
+	"github.com/openai/openai-go/v4/shared"
 )
 
 var youtubeURLPattern = regexp.MustCompile(
@@ -65,17 +68,17 @@ type YouTube struct {
 	client        *http.Client
 	elevenLabsKey string
 	exaAPIKey     string
-	anthClient    *anthropic.Client
-	model         anthropic.Model
+	llmClient     *openai.Client
+	model         string
 	verbose       bool
 }
 
-func NewYouTube(elevenLabsKey, exaAPIKey string, anthClient *anthropic.Client, model anthropic.Model) *YouTube {
+func NewYouTube(elevenLabsKey, exaAPIKey string, llmClient *openai.Client, model string) *YouTube {
 	return &YouTube{
 		client:        &http.Client{Timeout: 15 * time.Minute},
 		elevenLabsKey: elevenLabsKey,
 		exaAPIKey:     exaAPIKey,
-		anthClient:    anthClient,
+		llmClient:     llmClient,
 		model:         model,
 	}
 }
@@ -462,64 +465,32 @@ type identifiedSpeaker struct {
 const speakerIDMaxTokens = 8192
 
 func (yt *YouTube) callSpeakerIDLLM(ctx context.Context, prompt string, speakerIDs []string) (speakerMap, error) {
-	// Structured outputs constrain the reply to the schema, so `speakers` always
-	// comes back as an array (unconstrained, Sonnet 5 sometimes returned it as a
-	// string). This replaces a forced submit tool call: Sonnet 5.5 and Opus 5.5
-	// reject forced tool_choice with a 400.
-	msg, err := yt.anthClient.Messages.New(ctx, anthropic.MessageNewParams{
-		Model:     yt.model,
-		MaxTokens: speakerIDMaxTokens,
-		// Adaptive thinking improves speaker matching. The budget is raised so
-		// thinking has room alongside the JSON reply.
-		Thinking: anthropic.ThinkingConfigParamUnion{
-			OfAdaptive: &anthropic.ThinkingConfigAdaptiveParam{},
-		},
-		OutputConfig: anthropic.OutputConfigParam{
-			Effort: anthropic.OutputConfigEffortMedium,
-			Format: anthropic.JSONOutputFormatParam{
-				Schema: GenerateJSONSchema[speakerIdentificationResult](),
-			},
-		},
-		Messages: []anthropic.MessageParam{
-			anthropic.NewUserMessage(anthropic.NewTextBlock(prompt)),
-		},
+	resp, err := llm.Stream(ctx, yt.llmClient, responses.ResponseNewParams{
+		Model:           yt.model,
+		MaxOutputTokens: openai.Int(speakerIDMaxTokens),
+		Reasoning:       shared.ReasoningParam{Effort: shared.ReasoningEffortMedium},
+		Input:           responses.ResponseNewParamsInputUnion{OfString: openai.String(prompt)},
+		Text:            llm.JSONFormat("speaker_identification", GenerateJSONSchema[speakerIdentificationResult]()),
 	})
 	if err != nil {
-		return nil, fmt.Errorf("calling LLM for speaker identification: %w", err)
+		return nil, fmt.Errorf("identifying speakers: %w", err)
 	}
 
-	switch msg.StopReason {
-	case anthropic.StopReasonRefusal:
-		return nil, fmt.Errorf("model declined speaker identification (refusal category %q)", msg.StopDetails.Category)
-	case anthropic.StopReasonMaxTokens:
-		return nil, fmt.Errorf("speaker identification truncated by max_tokens (%d)", speakerIDMaxTokens)
+	var result speakerIdentificationResult
+	if err := resp.DecodeStructuredOutput(&result); err != nil {
+		return nil, fmt.Errorf("parsing speaker identification result: %w", err)
 	}
 
-	for _, block := range msg.Content {
-		if block.Type != "text" {
-			continue
-		}
-		var result speakerIdentificationResult
-		if err := json.Unmarshal([]byte(block.Text), &result); err != nil {
-			return nil, fmt.Errorf("parsing speaker identification result: %w", err)
-		}
-
-		m := make(speakerMap, len(result.Speakers))
-		for _, s := range result.Speakers {
-			m[s.SpeakerID] = s.Name
-		}
-
-		// Ensure all speaker IDs have a mapping
-		for i, id := range speakerIDs {
-			if _, ok := m[id]; !ok {
-				m[id] = fmt.Sprintf("Speaker %d", i+1)
-			}
-		}
-
-		return m, nil
+	m := make(speakerMap, len(result.Speakers))
+	for _, s := range result.Speakers {
+		m[s.SpeakerID] = s.Name
 	}
-
-	return nil, fmt.Errorf("LLM did not return speaker identification")
+	for i, id := range speakerIDs {
+		if m[id] == "" {
+			m[id] = fmt.Sprintf("Speaker %d", i+1)
+		}
+	}
+	return m, nil
 }
 
 // Transcript formatting

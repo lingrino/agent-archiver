@@ -7,8 +7,6 @@ import (
 	"io"
 	"net/http"
 	"time"
-
-	"github.com/anthropics/anthropic-sdk-go/v2"
 )
 
 type httpFetchInput struct {
@@ -35,8 +33,8 @@ func (t *HTTPFetch) Description() string {
 		"elements that will need to be filtered out."
 }
 
-func (t *HTTPFetch) InputSchema() anthropic.ToolInputSchemaParam {
-	return GenerateSchema[httpFetchInput]()
+func (t *HTTPFetch) InputSchema() map[string]any {
+	return GenerateJSONSchema[httpFetchInput]()
 }
 
 func (t *HTTPFetch) Execute(ctx context.Context, input json.RawMessage) (string, error) {
