@@ -21,7 +21,9 @@ import (
 
 const (
 	reductoBaseURL = "https://platform.reducto.ai"
-	pdfMaxBytes    = 200 * 1024 * 1024 // 200 MB cap on downloaded PDF size
+	// The cleanup pass sends the original as a Responses API file input.
+	// Reject oversized documents before paying for the Reducto parse.
+	pdfSizeLimit = 50 * 1024 * 1024
 )
 
 // IsPDFURL returns true if the URL path ends with .pdf. Pure / synchronous.
@@ -155,6 +157,9 @@ func (r *Reducto) downloadPDF(ctx context.Context, rawURL, outPath string) error
 	if resp.StatusCode != http.StatusOK {
 		return fmt.Errorf("HTTP %d", resp.StatusCode)
 	}
+	if resp.ContentLength >= pdfSizeLimit {
+		return fmt.Errorf("OpenAI cleanup requires a PDF under 50 MB")
+	}
 
 	out, err := os.Create(outPath)
 	if err != nil {
@@ -162,16 +167,15 @@ func (r *Reducto) downloadPDF(ctx context.Context, rawURL, outPath string) error
 	}
 	defer func() { _ = out.Close() }()
 
-	// Read one byte beyond the limit so we can detect a truncated download:
-	// if Copy stops at exactly pdfMaxBytes, the source was at-or-over the cap.
-	n, err := io.Copy(out, io.LimitReader(resp.Body, pdfMaxBytes+1))
+	// Also enforce the limit on responses without a Content-Length.
+	n, err := io.Copy(out, io.LimitReader(resp.Body, pdfSizeLimit))
 	if err != nil {
 		_ = os.Remove(outPath)
 		return fmt.Errorf("writing file: %w", err)
 	}
-	if n > pdfMaxBytes {
+	if n >= pdfSizeLimit {
 		_ = os.Remove(outPath)
-		return fmt.Errorf("PDF exceeds %d MB size limit", pdfMaxBytes/(1024*1024))
+		return fmt.Errorf("OpenAI cleanup requires a PDF under 50 MB")
 	}
 	return nil
 }

@@ -13,11 +13,11 @@ import (
 	"strings"
 	"time"
 
-	"github.com/anthropics/anthropic-sdk-go/v2"
 	"github.com/lingrino/agent-archiver/internal/agent"
 	"github.com/lingrino/agent-archiver/internal/archive"
 	"github.com/lingrino/agent-archiver/internal/config"
 	"github.com/lingrino/agent-archiver/internal/images"
+	"github.com/lingrino/agent-archiver/internal/llm"
 	"github.com/lingrino/agent-archiver/internal/tool"
 )
 
@@ -42,7 +42,7 @@ func versionString() string {
 const (
 	exitOK         = 0 // archived successfully, or skipped because it already exists
 	exitError      = 1 // transient or unknown failure — safe to retry
-	exitDeadLink   = 3 // URL is gone (404/410/5xx/unreachable) — log and skip
+	exitDeadLink   = 3 // URL is gone (e.g. 404/410) — log and skip
 	exitIncomplete = 4 // paywalled / gated / partial content — log and skip
 )
 
@@ -68,17 +68,19 @@ func run() int {
 		verbose      bool
 		skipExisting bool
 		showVersion  bool
+		checkConfig  bool
 	)
 
 	// Flags are parsed before config loads so -version and -h work without
 	// the required environment variables. Empty string means "not set"; the
 	// real defaults come from config.Load.
 	flag.StringVar(&archiveDir, "archive-dir", "", "output directory for archived content (default ./archive, env: AA_ARCHIVE_DIR)")
-	flag.StringVar(&model, "model", "", "Claude model for the agent loop and per-archive summaries (default claude-sonnet-5-5)")
-	flag.StringVar(&cleanupModel, "cleanup-model", "", "Claude model for the final cleanup pass (default claude-opus-5-5, env: AA_CLEANUP_MODEL)")
+	flag.StringVar(&model, "model", "", "OpenAI model for extraction, summaries, and speaker identification (default "+config.DefaultModel+", env: AA_MODEL)")
+	flag.StringVar(&cleanupModel, "cleanup-model", "", "OpenAI model for web and PDF cleanup (default "+config.DefaultCleanupModel+", env: AA_CLEANUP_MODEL)")
 	flag.BoolVar(&verbose, "verbose", false, "enable verbose logging")
 	flag.BoolVar(&skipExisting, "skip-existing", false, "skip (exit 0) if this URL has already been archived instead of overwriting it")
 	flag.BoolVar(&showVersion, "version", false, "print version and exit")
+	flag.BoolVar(&checkConfig, "check-config", false, "check credentials are set and media tools are installed without making API calls")
 	flag.Parse()
 
 	if showVersion {
@@ -86,7 +88,7 @@ func run() int {
 		return exitOK
 	}
 
-	if flag.NArg() < 1 {
+	if !checkConfig && flag.NArg() < 1 {
 		fmt.Fprintf(os.Stderr, "Usage: agent-archiver [flags] <url>\n")
 		flag.PrintDefaults()
 		return exitError
@@ -118,6 +120,10 @@ func run() int {
 		log.Printf("ffmpeg is required but was not found in PATH")
 		return exitError
 	}
+	if checkConfig {
+		fmt.Printf("OpenAI configuration present (model %s, cleanup %s)\n", cfg.Model, cfg.CleanupModel)
+		return exitOK
+	}
 
 	ctx, stop := signal.NotifyContext(context.Background(), os.Interrupt)
 	defer stop()
@@ -148,6 +154,10 @@ func run() int {
 		live := tool.CheckLiveness(ctx, targetURL)
 		if live.Redirected && cfg.Verbose {
 			log.Printf("note: %s redirected to %s", targetURL, live.FinalURL)
+		}
+		if live.Retryable {
+			log.Printf("temporary error checking %s (%s) — retry later", targetURL, live.Reason)
+			return exitError
 		}
 		if !live.Alive {
 			log.Printf("dead link: %s (%s) — skipping", targetURL, live.Reason)
@@ -234,8 +244,7 @@ func archiveYouTube(ctx context.Context, cfg *config.Config, a *agent.Agent, tar
 
 	videoArchiveDir := filepath.Join(cfg.ArchiveDir, domain, slug)
 
-	anthClient := agent.NewAnthropicClient(cfg.AnthropicAPIKey)
-	yt := tool.NewYouTube(cfg.ElevenLabsAPIKey, cfg.ExaAPIKey, &anthClient, anthropic.Model(cfg.Model))
+	yt := tool.NewYouTube(cfg.ElevenLabsAPIKey, cfg.ExaAPIKey, llm.NewClient(cfg.OpenAIAPIKey), cfg.Model)
 	yt.SetVerbose(cfg.Verbose)
 
 	ytResult, fetchErr := yt.Fetch(ctx, targetURL, videoArchiveDir)

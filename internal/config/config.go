@@ -5,8 +5,13 @@ import (
 	"os"
 )
 
+const (
+	DefaultModel        = "gpt-6.3-astra"
+	DefaultCleanupModel = DefaultModel
+)
+
 type Config struct {
-	AnthropicAPIKey     string
+	OpenAIAPIKey        string
 	CloudflareAPIToken  string
 	CloudflareAccountID string
 	FirecrawlAPIKey     string
@@ -22,7 +27,7 @@ type Config struct {
 
 func Load() (*Config, error) {
 	required := map[string]string{
-		"AA_ANTHROPIC_API_KEY":     os.Getenv("AA_ANTHROPIC_API_KEY"),
+		"AA_OPENAI_API_KEY":        os.Getenv("AA_OPENAI_API_KEY"),
 		"AA_CLOUDFLARE_API_TOKEN":  os.Getenv("AA_CLOUDFLARE_API_TOKEN"),
 		"AA_CLOUDFLARE_ACCOUNT_ID": os.Getenv("AA_CLOUDFLARE_ACCOUNT_ID"),
 		"AA_FIRECRAWL_API_KEY":     os.Getenv("AA_FIRECRAWL_API_KEY"),
@@ -47,13 +52,18 @@ func Load() (*Config, error) {
 		archiveDir = v
 	}
 
-	cleanupModel := "claude-opus-5-5"
+	model := DefaultModel
+	if v := os.Getenv("AA_MODEL"); v != "" {
+		model = v
+	}
+
+	cleanupModel := DefaultCleanupModel
 	if v := os.Getenv("AA_CLEANUP_MODEL"); v != "" {
 		cleanupModel = v
 	}
 
 	return &Config{
-		AnthropicAPIKey:     required["AA_ANTHROPIC_API_KEY"],
+		OpenAIAPIKey:        required["AA_OPENAI_API_KEY"],
 		CloudflareAPIToken:  required["AA_CLOUDFLARE_API_TOKEN"],
 		CloudflareAccountID: required["AA_CLOUDFLARE_ACCOUNT_ID"],
 		FirecrawlAPIKey:     required["AA_FIRECRAWL_API_KEY"],
@@ -62,7 +72,7 @@ func Load() (*Config, error) {
 		XBearerToken:        required["AA_X_BEARER_TOKEN"],
 		ElevenLabsAPIKey:    required["AA_ELEVENLABS_API_KEY"],
 		ArchiveDir:          archiveDir,
-		Model:               "claude-sonnet-5-5",
+		Model:               model,
 		CleanupModel:        cleanupModel,
 	}, nil
 }

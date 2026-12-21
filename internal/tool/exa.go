@@ -9,8 +9,6 @@ import (
 	"net/http"
 	"strings"
 	"time"
-
-	"github.com/anthropics/anthropic-sdk-go/v2"
 )
 
 type exaSearchInput struct {
@@ -41,8 +39,8 @@ func (t *ExaSearch) Description() string {
 		"from the top search results."
 }
 
-func (t *ExaSearch) InputSchema() anthropic.ToolInputSchemaParam {
-	return GenerateSchema[exaSearchInput]()
+func (t *ExaSearch) InputSchema() map[string]any {
+	return GenerateJSONSchema[exaSearchInput]()
 }
 
 type exaRequest struct {

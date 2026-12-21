@@ -12,8 +12,8 @@ import (
 	"strings"
 	"testing"
 
-	"github.com/anthropics/anthropic-sdk-go/v2"
-	"github.com/anthropics/anthropic-sdk-go/v2/option"
+	"github.com/openai/openai-go/v4"
+	"github.com/openai/openai-go/v4/option"
 )
 
 func TestIsYouTubeURL(t *testing.T) {
@@ -535,27 +535,19 @@ func TestCallSpeakerIDLLM(t *testing.T) {
 		wantErr  string
 	}{
 		{
-			name: "structured output maps speakers and fills missing ids",
-			response: `{"id":"msg_1","type":"message","role":"assistant","model":"claude-sonnet-5-5",
-				"content":[{"type":"thinking","thinking":"","signature":"sig"},
-					{"type":"text","text":"{\"speakers\":[{\"speaker_id\":\"speaker_0\",\"name\":\"Jane Host\"}]}"}],
-				"stop_reason":"end_turn","stop_details":null,"usage":{"input_tokens":10,"output_tokens":5}}`,
-			want: speakerMap{"speaker_0": "Jane Host", "speaker_1": "Speaker 2"},
+			name:     "structured output maps speakers and fills missing ids",
+			response: `{"status":"completed","output":[{"type":"message","status":"completed","content":[{"type":"output_text","text":"{\"speakers\":[{\"speaker_id\":\"speaker_0\",\"name\":\"Jane Host\"}]}"}]}]}`,
+			want:     speakerMap{"speaker_0": "Jane Host", "speaker_1": "Speaker 2"},
 		},
 		{
-			name: "refusal is an error, not an empty mapping",
-			response: `{"id":"msg_2","type":"message","role":"assistant","model":"claude-sonnet-5-5",
-				"content":[],"stop_reason":"refusal",
-				"stop_details":{"type":"refusal","category":"general_harms","explanation":"declined"},
-				"usage":{"input_tokens":10,"output_tokens":0}}`,
-			wantErr: "declined",
+			name:     "refusal is an error",
+			response: `{"status":"completed","output":[{"type":"message","status":"completed","content":[{"type":"refusal","refusal":"declined"}]}]}`,
+			wantErr:  "declined",
 		},
 		{
-			name: "no JSON text block is an error",
-			response: `{"id":"msg_3","type":"message","role":"assistant","model":"claude-sonnet-5-5",
-				"content":[{"type":"thinking","thinking":"","signature":"sig"}],
-				"stop_reason":"end_turn","stop_details":null,"usage":{"input_tokens":10,"output_tokens":5}}`,
-			wantErr: "did not return",
+			name:     "no JSON text block is an error",
+			response: `{"status":"completed","output":[]}`,
+			wantErr:  "no final JSON",
 		},
 	}
 
@@ -564,33 +556,32 @@ func TestCallSpeakerIDLLM(t *testing.T) {
 			t.Parallel()
 
 			var body map[string]any
-			server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+			server := httptest.NewTLSServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 				if err := json.NewDecoder(r.Body).Decode(&body); err != nil {
 					t.Errorf("decoding request body: %v", err)
 				}
-				w.Header().Set("Content-Type", "application/json")
-				_, _ = io.WriteString(w, tt.response)
+				w.Header().Set("Content-Type", "text/event-stream")
+				_, _ = io.WriteString(w, `data: {"type":"response.completed","response":`+tt.response+"}\n\n")
 			}))
 			defer server.Close()
 
-			client := anthropic.NewClient(
+			client := openai.NewClient(
 				option.WithBaseURL(server.URL),
+				option.WithHTTPClient(server.Client()),
 				option.WithAPIKey("test-key"),
 				option.WithMaxRetries(0),
 			)
-			yt := NewYouTube("", "", &client, "claude-sonnet-5-5")
+			yt := NewYouTube("", "", &client, "gpt-6.2-sol")
 
 			got, err := yt.callSpeakerIDLLM(context.Background(), "prompt", []string{"speaker_0", "speaker_1"})
 
-			// Sonnet 5.5 and Opus 5.5 return a 400 for forced tool_choice, so the
-			// request must use structured outputs instead.
 			if _, ok := body["tool_choice"]; ok {
 				t.Errorf("request sets tool_choice: %v", body["tool_choice"])
 			}
-			outputConfig, _ := body["output_config"].(map[string]any)
+			outputConfig, _ := body["text"].(map[string]any)
 			format, _ := outputConfig["format"].(map[string]any)
-			if format["type"] != "json_schema" {
-				t.Errorf("output_config.format.type: got %v, want json_schema", format["type"])
+			if format["type"] != "json_schema" || format["strict"] != true {
+				t.Errorf("expected strict JSON schema, got %v", format)
 			}
 
 			if tt.wantErr != "" {

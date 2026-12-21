@@ -9,8 +9,6 @@ import (
 	"strings"
 	"sync"
 	"time"
-
-	"github.com/anthropics/anthropic-sdk-go/v2"
 )
 
 type githubReadmeInput struct {
@@ -37,8 +35,8 @@ func (t *GitHubReadme) Description() string {
 		"Returns the raw README markdown content directly."
 }
 
-func (t *GitHubReadme) InputSchema() anthropic.ToolInputSchemaParam {
-	return GenerateSchema[githubReadmeInput]()
+func (t *GitHubReadme) InputSchema() map[string]any {
+	return GenerateJSONSchema[githubReadmeInput]()
 }
 
 func (t *GitHubReadme) Execute(ctx context.Context, input json.RawMessage) (string, error) {
